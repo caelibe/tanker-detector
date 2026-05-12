@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h> 
-#include <strings.h>
+#include <string.h>
 #include <math.h> 
 #include "lodepng.h" 
 
@@ -37,6 +37,19 @@ void rgba_to_gray(unsigned char* rgba, unsigned char* gray, int width, int heigh
         int g = rgba[i*4+1];
         int b = rgba[i*4+2];
         gray[i] = (r + g + b) / 3;
+    }
+}
+
+void gray_to_rgba(unsigned char* gray, unsigned char* rgba, int width, int height)
+{
+    int i;
+    int n = width * height;
+    for(i = 0; i < n; i++)
+    {
+        rgba[i*4]   = gray[i];
+        rgba[i*4+1] = gray[i];
+        rgba[i*4+2] = gray[i];
+        rgba[i*4+3] = 255;
     }
 }
 
@@ -80,29 +93,63 @@ void threshold(unsigned char* gray, unsigned char* bin, int width, int height, i
     }
 }
 
-int count_tankers(unsigned char* bin, int width, int height, int min_size)
+typedef struct { int x, y; } Point;
+
+int flood_fill(unsigned char* bin, int width, int height, int sx, int sy)
+{
+    int n = width * height;
+    Point* stack = (Point*)malloc(n * sizeof(Point));
+    if (!stack) return 0;
+
+    int top = 0;
+    int size = 0;
+    stack[top].x = sx;
+    stack[top].y = sy;
+    top++;
+    bin[sy * width + sx] = 128;
+
+    int dx[] = {1, -1, 0, 0};
+    int dy[] = {0,  0, 1,-1};
+
+    while (top > 0)
+    {
+        top--;
+        int cx = stack[top].x;
+        int cy = stack[top].y;
+        size++;
+
+        int d;
+        for(d = 0; d < 4; d++)
+        {
+            int nx = cx + dx[d];
+            int ny = cy + dy[d];
+            if(nx >= 0 && nx < width && ny >= 0 && ny < height && bin[ny*width+nx] == 255)
+            {
+                bin[ny*width+nx] = 128;
+                stack[top].x = nx;
+                stack[top].y = ny;
+                top++;
+            }
+        }
+    }
+    free(stack);
+    return size;
+}
+
+int count_tankers(unsigned char* bin, int width, int height, int min_size, int max_size)
 {
     int i, j;
     int count = 0;
 
-    for(i = 1; i < height-1; i++)
+    for(i = 0; i < height; i++)
     {
-        for(j = 1; j < width-1; j++)
+        for(j = 0; j < width; j++)
         {
             if(bin[width*i+j] == 255)
             {
-                int blob_size = 0;
-                int di, dj;
-                for(di = -1; di <= 1; di++)
-                    for(dj = -1; dj <= 1; dj++)
-                        if(bin[width*(i+di)+(j+dj)] == 255)
-                            blob_size++;
-
-                if(blob_size >= min_size)
-                {
+                int size = flood_fill(bin, width, height, j, i);
+                if(size >= min_size && size <= max_size)
                     count++;
-                    bin[width*i+j] = 128;
-                }
             }
         }
     }
@@ -145,18 +192,22 @@ int main()
     unsigned char* finish = (unsigned char*)malloc(size*sizeof(unsigned char)); 
 
     rgba_to_gray(picture, bw_pic, width, height);
-    write_png("gray.png", picture, width, height);
+    gray_to_rgba(bw_pic, finish, width, height);
+    write_png("gray.png", finish, width, height);
 
     contrast(bw_pic, bw_size); 
-    write_png("contrast.png", picture, width, height);
+    gray_to_rgba(bw_pic, finish, width, height);
+    write_png("contrast.png", finish, width, height);
     
     Gauss_blur(bw_pic, blr_pic, width, height); 
-    write_png("gauss.png", picture, width, height);
+    gray_to_rgba(blr_pic, finish, width, height);
+    write_png("gauss.png", finish, width, height);
 
-    threshold(blr_pic, bin_pic, width, height, 200);
-    write_png("binary.png", picture, width, height);
+    threshold(blr_pic, bin_pic, width, height, 170);
+    gray_to_rgba(bin_pic, finish, width, height);
+    write_png("binary.png", finish, width, height);
 
-    int tankers = count_tankers(bin_pic, width, height, 3);
+    int tankers = count_tankers(bin_pic, width, height, 3, 200);
     printf("tankers found: %d\n", tankers);
 
     color(blr_pic, finish, bw_size); 
